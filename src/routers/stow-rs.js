@@ -1,15 +1,14 @@
 /**
  * @fileoverview STOW-RS (Store Over the Web) router.
- * Implements the DICOM PS3.18 STOW-RS service for storing DICOM instances
- * via HTTP POST with multipart/related request bodies.
+ * Implements the DICOM PS3.18 STOW-RS service for storing a single DICOM
+ * instance via HTTP POST with a raw application/dicom request body.
  *
  * Endpoints:
- *   POST /studies/:studyInstanceUID  - Store instances scoped to a study
+ *   POST /studies/:studyInstanceUID  - Store a single instance scoped to a study
  */
 
-import { Router } from "express";
-import { requireMultipartContentType } from "../middleware/contentNegotiation.js";
-import { parseMultipartRelated } from "../lib/parseMultipart.js";
+import express, { Router } from "express";
+import { requireDicomContentType } from "../middleware/contentNegotiation.js";
 import { parseDicomUids } from "../lib/parseDicomUids.js";
 import { storeDicomFile } from "../lib/storeDicomFile.js";
 import { InvalidRequestError } from "../errors.js";
@@ -78,7 +77,7 @@ function buildStoreResponse(succeeded, failed) {
  * import { MemoryBackend } from './backends/memory.js';
  *
  * const app = express();
- * app.use('/wado', createStowRsRouter(new MemoryBackend()));
+ * app.use('/stow', createStowRsRouter(new MemoryBackend()));
  */
 export function createStowRsRouter(storage) {
     const router = Router();
@@ -86,109 +85,123 @@ export function createStowRsRouter(storage) {
     /**
      * POST /studies/:studyInstanceUID
      *
-     * Store one or more DICOM instances scoped to a specific study.
+     * Store a single DICOM instance scoped to a specific study.
      *
-     * For each part in the multipart/related body:
-     *   1. Parse the DICOM P10 bytes to extract UIDs
-     *   2. Verify the Study Instance UID matches the path parameter
-     *   3. Write the raw bytes to:
+     *   1. Read the raw application/dicom body as a Buffer
+     *   2. Parse the DICOM P10 bytes to extract UIDs
+     *   3. Verify the Study Instance UID matches the path parameter
+     *   4. Write the raw bytes to:
      *        {dicomRootFolder}/{studyInstanceUID}/{seriesInstanceUID}/{sopInstanceUID}
      *
-     * Instances that fail parsing or UID validation are recorded in the
-     * FailedSOPSequence of the response rather than causing a 4xx/5xx error,
-     * per the DICOM PS3.18 STOW-RS specification.
-     *
      * Request:
-     *   Content-Type: multipart/related; type="application/dicom"; boundary=<boundary>
-     *   Body: one or more DICOM P10 instances as multipart parts
+     *   Content-Type: application/dicom
+     *   Body: a single DICOM P10 instance as raw bytes
      *
      * Response (200 OK):
      *   Content-Type: application/dicom+json
-     *   Body: DICOM PS3.18 store response with ReferencedSOPSequence and/or
-     *         FailedSOPSequence populated from results
+     *   Body: DICOM PS3.18 store response with ReferencedSOPSequence (success)
+     *         or FailedSOPSequence (parse error / UID mismatch)
      *
      * Response (400 Bad Request):
-     *   If the multipart body contains no parseable parts.
+     *   If the request body is empty.
+     *
+     * Response (415 Unsupported Media Type):
+     *   If the Content-Type is not application/dicom.
      */
     router.post(
         "/studies/:studyInstanceUID",
-        requireMultipartContentType(),
+        requireDicomContentType(),
+        express.raw({ type: "application/dicom", limit: "500mb" }),
         async (req, res, next) => {
             try {
                 const { studyInstanceUID } = req.params;
+                const buffer = req.body;
 
-                // ── 1. Parse all DICOM parts out of the multipart body ──────────────
-                const parts = await parseMultipartRelated(req);
-
-                if (parts.length === 0) {
+                // ── 1. Reject empty bodies ──────────────────────────────────────────
+                if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
                     return next(
                         new InvalidRequestError(
-                            "Multipart body contained no DICOM parts",
+                            "Request body is empty — a single DICOM P10 instance is required",
                         ),
                     );
                 }
 
-                const succeeded = [];
-                const failed = [];
-
-                // ── 2. Process each part ─────────────────────────────────────────────
-                for (const buffer of parts) {
-                    // 2a. Extract UIDs from the DICOM header
-                    let uids;
-                    try {
-                        uids = parseDicomUids(buffer);
-                    } catch (err) {
-                        console.error(
-                            `[STOW-RS] Failed to parse DICOM part: ${err.message}`,
+                // ── 2. Parse UIDs from the DICOM header ─────────────────────────────
+                let uids;
+                try {
+                    uids = parseDicomUids(buffer);
+                } catch (err) {
+                    console.error(
+                        `[STOW-RS] Failed to parse DICOM body: ${err.message}`,
+                    );
+                    return res
+                        .status(200)
+                        .set("Content-Type", "application/dicom+json")
+                        .json(
+                            buildStoreResponse(
+                                [],
+                                [
+                                    {
+                                        reason: FAILURE_CANNOT_UNDERSTAND,
+                                        message: err.message,
+                                    },
+                                ],
+                            ),
                         );
-                        failed.push({
-                            reason: FAILURE_CANNOT_UNDERSTAND,
-                            message: err.message,
-                        });
-                        continue;
-                    }
-
-                    const {
-                        studyInstanceUID: fileStudyUID,
-                        seriesInstanceUID,
-                        sopInstanceUID,
-                        sopClassUID,
-                    } = uids;
-
-                    // 2b. Verify the Study Instance UID matches the path parameter
-                    if (fileStudyUID !== studyInstanceUID) {
-                        console.error(
-                            `[STOW-RS] Study UID mismatch: expected ${studyInstanceUID}, got ${fileStudyUID}`,
-                        );
-                        failed.push({
-                            sopClassUID,
-                            sopInstanceUID,
-                            reason: FAILURE_MISMATCH,
-                            message: `Study Instance UID mismatch: expected ${studyInstanceUID}, got ${fileStudyUID}`,
-                        });
-                        continue;
-                    }
-
-                    // 2c. Write the DICOM file to disk
-                    try {
-                        const { filePath } = await storeDicomFile(buffer, {
-                            studyInstanceUID,
-                            seriesInstanceUID,
-                            sopInstanceUID,
-                        });
-                        console.log(`[STOW-RS] Stored instance at ${filePath}`);
-                    } catch (err) {
-                        // File system errors are not recoverable per-instance — propagate
-                        return next(err);
-                    }
-
-                    succeeded.push({ sopClassUID, sopInstanceUID });
                 }
 
-                // ── 3. Return DICOM PS3.18 store response ────────────────────────────
-                res.status(200)
+                const {
+                    studyInstanceUID: fileStudyUID,
+                    seriesInstanceUID,
+                    sopInstanceUID,
+                    sopClassUID,
+                } = uids;
+
+                // ── 3. Verify the Study Instance UID matches the path parameter ─────
+                if (fileStudyUID !== studyInstanceUID) {
+                    console.error(
+                        `[STOW-RS] Study UID mismatch: expected ${studyInstanceUID}, got ${fileStudyUID}`,
+                    );
+                    return res
+                        .status(200)
+                        .set("Content-Type", "application/dicom+json")
+                        .json(
+                            buildStoreResponse(
+                                [],
+                                [
+                                    {
+                                        sopClassUID,
+                                        sopInstanceUID,
+                                        reason: FAILURE_MISMATCH,
+                                        message: `Study Instance UID mismatch: expected ${studyInstanceUID}, got ${fileStudyUID}`,
+                                    },
+                                ],
+                            ),
+                        );
+                }
+
+                // ── 4. Write the DICOM file to disk ─────────────────────────────────
+                try {
+                    const { filePath } = await storeDicomFile(buffer, {
+                        studyInstanceUID,
+                        seriesInstanceUID,
+                        sopInstanceUID,
+                    });
+                    console.log(`[STOW-RS] Stored instance at ${filePath}`);
+                } catch (err) {
+                    return next(err);
+                }
+
+                // ── 5. Return DICOM PS3.18 store response ────────────────────────────
+                return res
+                    .status(200)
                     .set("Content-Type", "application/dicom+json")
-                    .json(buildStoreResponse(succeeded, failed));
+                    .json(
+                        buildStoreResponse(
+                            [{ sopClassUID, sopInstanceUID }],
+                            [],
+                        ),
+                    );
             } catch (err) {
                 next(err);
             }

@@ -16,3 +16,7 @@ the root uri for stow endpoints should be /stow not /wado
 the root uri for qido endpoints should be /qido not /wado
 
 create a stow-rs cli that will take as input a directory with dicom p10 files in it and upload the DICOM files via to a stow-rs POST /studies/:studyInstanceUID endpoint.  The base uri of the DICOMweb stow-r server is Do not write any test code for this
+
+please update the stow-rs POST /studies/:studyInstanceUID endpoint to take a single dicom file without a multipart mime wrapper.  also update the stow-rs cli to upload dicom files one at a time without a multipart mime wrapper
+
+propose a plan to implement the qido-rs GET /studies endpoint by recursively scanning through the stored dicom files and extracting the attributes from a file in each study to generate the response.  Do not write any tests

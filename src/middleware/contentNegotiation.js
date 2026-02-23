@@ -21,9 +21,9 @@ export const DICOM_JSON_TYPES = [
 ];
 
 /**
- * Accepted Content-Type for STOW-RS requests.
+ * Accepted Content-Type for STOW-RS requests (single DICOM P10 instance).
  */
-export const STOW_RS_CONTENT_TYPES = ["multipart/related"];
+export const STOW_RS_CONTENT_TYPES = ["application/dicom"];
 
 /**
  * Parses a comma-separated Accept header into an array of media type strings,
@@ -99,14 +99,15 @@ export function requireMultipartAccept() {
 
 /**
  * Express middleware factory that validates the Content-Type header for
- * STOW-RS store requests, which must be multipart/related.
+ * STOW-RS store requests, which must be application/dicom for single-instance
+ * uploads.
  *
  * @returns {import('express').RequestHandler}
  *
  * @example
- * router.post('/studies', requireMultipartContentType(), handler);
+ * router.post('/studies/:studyInstanceUID', requireDicomContentType(), handler);
  */
-export function requireMultipartContentType() {
+export function requireDicomContentType() {
     return (req, res, next) => {
         const contentType = (req.headers["content-type"] || "").toLowerCase();
         const isValid = STOW_RS_CONTENT_TYPES.some((type) =>
@@ -115,7 +116,7 @@ export function requireMultipartContentType() {
         if (!isValid) {
             return next(
                 new UnsupportedMediaTypeError(
-                    `Content-Type must be multipart/related. Got: ${req.headers["content-type"]}`,
+                    `Content-Type must be application/dicom. Got: ${req.headers["content-type"]}`,
                 ),
             );
         }
