@@ -24,8 +24,12 @@ export {
 
 /**
  * @typedef {Object} AppOptions
- * @property {string} [prefix='/wado'] - URL prefix under which all DICOMweb
- *   routes are mounted (e.g. '/wado', '/dicomweb', '')
+ * @property {string} [stowPrefix='/stow'] - URL prefix under which STOW-RS
+ *   routes are mounted (e.g. '/stow')
+ * @property {string} [qidoPrefix='/qido'] - URL prefix under which QIDO-RS
+ *   routes are mounted (e.g. '/qido')
+ * @property {string} [wadoPrefix='/wado'] - URL prefix under which WADO-RS
+ *   routes are mounted (e.g. '/wado')
  */
 
 /**
@@ -36,6 +40,11 @@ export {
  * to swap implementations (e.g. MemoryBackend for tests, a database-backed
  * backend for production).
  *
+ * Each service is mounted under its own URL prefix:
+ *   - STOW-RS: stowPrefix (default: '/stow')
+ *   - QIDO-RS: qidoPrefix (default: '/qido')
+ *   - WADO-RS: wadoPrefix (default: '/wado')
+ *
  * @param {import('./backends/storage.js').DicomStorage} storageBackend
  *   The storage backend used by all three service routers.
  * @param {AppOptions} [options={}] - Optional configuration
@@ -44,7 +53,7 @@ export {
  * @example
  * import { createApp, MemoryBackend } from './src/index.js';
  *
- * const app = createApp(new MemoryBackend(), { prefix: '/wado' });
+ * const app = createApp(new MemoryBackend());
  * app.listen(3000, () => console.log('DICOMweb server listening on port 3000'));
  */
 export function createApp(storageBackend, options = {}) {
@@ -52,7 +61,11 @@ export function createApp(storageBackend, options = {}) {
         throw new Error("A storage backend must be provided to createApp()");
     }
 
-    const { prefix = "/wado" } = options;
+    const {
+        stowPrefix = "/stow",
+        qidoPrefix = "/qido",
+        wadoPrefix = "/wado",
+    } = options;
 
     const app = express();
 
@@ -72,13 +85,11 @@ export function createApp(storageBackend, options = {}) {
     });
 
     // ── DICOMweb service routers ─────────────────────────────────────────────────
-    // All three services share the same URL prefix and storage backend.
-    // Route ordering matters: more specific paths (WADO-RS metadata, frames,
-    // rendered, thumbnail) are defined inside their respective routers before
-    // less specific ones to avoid shadowing.
-    app.use(prefix, createStowRsRouter(storageBackend));
-    app.use(prefix, createQidoRsRouter(storageBackend));
-    app.use(prefix, createWadoRsRouter(storageBackend));
+    // Each service is mounted under its own prefix so that STOW-RS, QIDO-RS,
+    // and WADO-RS live at /stow, /qido, and /wado respectively.
+    app.use(stowPrefix, createStowRsRouter(storageBackend));
+    app.use(qidoPrefix, createQidoRsRouter(storageBackend));
+    app.use(wadoPrefix, createWadoRsRouter(storageBackend));
 
     // ── 404 handler ─────────────────────────────────────────────────────────────
     app.use((_req, res) => {

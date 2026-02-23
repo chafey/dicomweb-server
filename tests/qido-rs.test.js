@@ -8,7 +8,7 @@ import request from "supertest";
 import { createApp } from "../src/index.js";
 import { MemoryBackend } from "../src/backends/memory.js";
 
-const PREFIX = "/wado";
+const PREFIX = "/qido";
 
 /**
  * Returns a new app instance backed by a fresh MemoryBackend.
@@ -16,7 +16,7 @@ const PREFIX = "/wado";
  */
 function setup() {
     const storage = new MemoryBackend();
-    const app = createApp(storage, { prefix: PREFIX });
+    const app = createApp(storage, { qidoPrefix: PREFIX });
     return { app, storage };
 }
 

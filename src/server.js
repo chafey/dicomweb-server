@@ -12,23 +12,31 @@ import { MemoryBackend } from "./backends/memory.js";
 
 const PORT = process.env.PORT ?? 3000;
 const HOST = process.env.HOST ?? "localhost";
-const PREFIX = process.env.DICOMWEB_PREFIX ?? "/wado";
+const STOW_PREFIX = process.env.STOW_PREFIX ?? "/stow";
+const QIDO_PREFIX = process.env.QIDO_PREFIX ?? "/qido";
+const WADO_PREFIX = process.env.WADO_PREFIX ?? "/wado";
 
 const storage = new MemoryBackend();
-const app = createApp(storage, { prefix: PREFIX });
+const app = createApp(storage, {
+    stowPrefix: STOW_PREFIX,
+    qidoPrefix: QIDO_PREFIX,
+    wadoPrefix: WADO_PREFIX,
+});
 
 const server = app.listen(PORT, HOST, () => {
     console.log(`DICOMweb server listening at http://${HOST}:${PORT}`);
     console.log(`  DICOM root folder : ${dicomRootFolder}`);
     console.log(
-        `  STOW-RS : POST http://${HOST}:${PORT}${PREFIX}/studies/:studyInstanceUID`,
-    );
-    console.log(`  QIDO-RS : GET  http://${HOST}:${PORT}${PREFIX}/studies`);
-    console.log(
-        `  QIDO-RS : GET  http://${HOST}:${PORT}${PREFIX}/studies/:studyInstanceUID/series`,
+        `  STOW-RS : POST http://${HOST}:${PORT}${STOW_PREFIX}/studies/:studyInstanceUID`,
     );
     console.log(
-        `  WADO-RS : GET  http://${HOST}:${PORT}${PREFIX}/studies/:studyInstanceUID/series/:seriesInstanceUID/instances/:sopInstanceUID`,
+        `  QIDO-RS : GET  http://${HOST}:${PORT}${QIDO_PREFIX}/studies`,
+    );
+    console.log(
+        `  QIDO-RS : GET  http://${HOST}:${PORT}${QIDO_PREFIX}/studies/:studyInstanceUID/series`,
+    );
+    console.log(
+        `  WADO-RS : GET  http://${HOST}:${PORT}${WADO_PREFIX}/studies/:studyInstanceUID/series/:seriesInstanceUID/instances/:sopInstanceUID`,
     );
 });
 
