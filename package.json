@@ -14,7 +14,8 @@
         "test": "NODE_OPTIONS=--experimental-vm-modules jest",
         "coverage": "NODE_OPTIONS=--experimental-vm-modules jest --coverage",
         "example": "node examples/basic-usage.js",
-        "stow-rs-cli": "node examples/stow-rs-cli.js"
+        "stow-rs-cli": "node examples/stow-rs-cli.js",
+        "qido-rs-cli": "node examples/qido-rs-cli.js"
     },
     "keywords": [
         "dicom",
