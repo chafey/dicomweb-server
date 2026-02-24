@@ -89,12 +89,17 @@ function buildDicomBuffer({
 
   // Tags must appear in ascending (group, element) order
   // (0002,0001) File Meta Information Version — required by dicom-parser
-  const metaVersion = Buffer.alloc(2, 0);
-  metaVersion[1] = 1;
-  const metaVersionEl = Buffer.concat([
-    (() => { const b = Buffer.alloc(8); writeUInt16LE(b,0,0x0002); writeUInt16LE(b,2,0x0001); b[4]=79;b[5]=66; writeUInt16LE(b,6,2); return b; })(),
-    metaVersion
-  ]);
+  // OB VR uses long form: group(2)+elem(2)+VR(2)+reserved(2)+length(4)+value
+  const metaVersionEl = (() => {
+    const b = Buffer.alloc(14);
+    writeUInt16LE(b, 0, 0x0002);
+    writeUInt16LE(b, 2, 0x0001);
+    b[4] = 79; b[5] = 66; // VR = 'OB'
+    writeUInt16LE(b, 6, 0); // reserved
+    b[8] = 2; b[9] = 0; b[10] = 0; b[11] = 0; // length = 2 (4 bytes LE)
+    b[12] = 0x00; b[13] = 0x01; // value
+    return b;
+  })();
   elements.push(metaVersionEl);
 
   // (0002,0002) Media Storage SOP Class UID
