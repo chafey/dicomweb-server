@@ -11,6 +11,7 @@ import express, { Router } from "express";
 import { requireDicomContentType } from "../middleware/contentNegotiation.js";
 import { parseDicomUids } from "../lib/parseDicomUids.js";
 import { storeDicomFile } from "../lib/storeDicomFile.js";
+import { deidentify } from "../lib/deidentify.js";
 import { InvalidRequestError } from "../errors.js";
 
 // ── DICOM PS3.18 failure reason codes ─────────────────────────────────────────
@@ -150,15 +151,63 @@ export function createStowRsRouter(storage) {
                         );
                 }
 
-                const {
+                let {
                     studyInstanceUID: fileStudyUID,
                     seriesInstanceUID,
                     sopInstanceUID,
                     sopClassUID,
                 } = uids;
 
+                // ── 2b. De-identify if requested ─────────────────────────────────────
+                let storeBuffer = buffer;
+                const shouldDeidentify = req.query.deidentify === "true";
+
+                if (shouldDeidentify) {
+                    try {
+                        const profile = req.query.profile || "basic";
+                        const result = deidentify(buffer, { profile });
+                        storeBuffer = result.buffer;
+
+                        // Update UIDs to match the remapped values
+                        if (result.newUids.StudyInstanceUID) {
+                            fileStudyUID = result.newUids.StudyInstanceUID;
+                        }
+                        if (result.newUids.SeriesInstanceUID) {
+                            seriesInstanceUID = result.newUids.SeriesInstanceUID;
+                        }
+                        if (result.newUids.SOPInstanceUID) {
+                            sopInstanceUID = result.newUids.SOPInstanceUID;
+                        }
+
+                        console.log(
+                            `[STOW-RS] De-identified instance with profile "${profile}" (${result.auditLog.length} modifications)`,
+                        );
+                    } catch (err) {
+                        console.error(
+                            `[STOW-RS] De-identification failed: ${err.message}`,
+                        );
+                        return res
+                            .status(200)
+                            .set("Content-Type", "application/dicom+json")
+                            .json(
+                                buildStoreResponse(
+                                    [],
+                                    [
+                                        {
+                                            sopClassUID,
+                                            sopInstanceUID,
+                                            reason: FAILURE_CANNOT_UNDERSTAND,
+                                            message: err.message,
+                                        },
+                                    ],
+                                ),
+                            );
+                    }
+                }
+
                 // ── 3. Verify the Study Instance UID matches the path parameter ─────
-                if (fileStudyUID !== studyInstanceUID) {
+                // Skip mismatch check when de-identifying — remapped UIDs won't match the path
+                if (!shouldDeidentify && fileStudyUID !== studyInstanceUID) {
                     console.error(
                         `[STOW-RS] Study UID mismatch: expected ${studyInstanceUID}, got ${fileStudyUID}`,
                     );
@@ -181,9 +230,10 @@ export function createStowRsRouter(storage) {
                 }
 
                 // ── 4. Write the DICOM file to disk ─────────────────────────────────
+                const storeStudyUID = shouldDeidentify ? fileStudyUID : studyInstanceUID;
                 try {
-                    const { filePath } = await storeDicomFile(buffer, {
-                        studyInstanceUID,
+                    const { filePath } = await storeDicomFile(storeBuffer, {
+                        studyInstanceUID: storeStudyUID,
                         seriesInstanceUID,
                         sopInstanceUID,
                     });

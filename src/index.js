@@ -8,6 +8,7 @@ import express from "express";
 import { createStowRsRouter } from "./routers/stow-rs.js";
 import { createQidoRsRouter } from "./routers/qido-rs.js";
 import { createWadoRsRouter } from "./routers/wado-rs.js";
+import { createDeidentifyRouter } from "./routers/deidentify-rs.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 
 export { dicomRootFolder } from "./config.js";
@@ -21,6 +22,8 @@ export {
     ConflictError,
     NotImplementedError,
 } from "./errors.js";
+export { deidentify } from "./lib/deidentify.js";
+export { createUidRemapper } from "./lib/uidRemapper.js";
 
 /**
  * @typedef {Object} AppOptions
@@ -65,6 +68,7 @@ export function createApp(storageBackend, options = {}) {
         stowPrefix = "/stow",
         qidoPrefix = "/qido",
         wadoPrefix = "/wado",
+        deidentifyPrefix = "/deidentify",
     } = options;
 
     const app = express();
@@ -90,6 +94,7 @@ export function createApp(storageBackend, options = {}) {
     app.use(stowPrefix, createStowRsRouter(storageBackend));
     app.use(qidoPrefix, createQidoRsRouter(storageBackend));
     app.use(wadoPrefix, createWadoRsRouter(storageBackend));
+    app.use(deidentifyPrefix, createDeidentifyRouter());
 
     // ── 404 handler ─────────────────────────────────────────────────────────────
     app.use((_req, res) => {
